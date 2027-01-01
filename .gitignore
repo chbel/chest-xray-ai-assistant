@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.venv/
+
+# Data, weights and run outputs (too large for Git: attach weights to a GitHub Release instead)
+data/
+runs/
+outputs/
+*.pt
+*.pth
+*.onnx
+*.zip
+
+# Notebooks / OS
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+*.key

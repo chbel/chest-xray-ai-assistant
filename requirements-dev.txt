@@ -1,0 +1,6 @@
+# Lightweight dependencies for CI (unit tests run on CPU without deep-learning libraries)
+numpy
+scikit-learn
+pyyaml
+pytest
+ruff

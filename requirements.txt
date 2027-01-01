@@ -1,0 +1,12 @@
+# Runtime dependencies (installed inside Google Colab by the notebook)
+torchxrayvision
+grad-cam
+ultralytics
+roboflow
+transformers>=4.50
+accelerate
+bitsandbytes
+langgraph
+gradio
+scikit-learn
+pyyaml

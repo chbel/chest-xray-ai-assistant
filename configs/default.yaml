@@ -1,0 +1,31 @@
+# Every value here overrides the defaults in src/cxr/config.py
+seed: 42
+
+# Patient-level split
+val_frac: 0.15
+test_frac: 0.15
+
+# Preprocessing (anti-shortcut): keep lungs + heart only, then CLAHE
+crop_margin: 0.05
+keep_heart: true
+use_clahe: true
+
+# Classifier (TorchXRayVision weights). Higher resolution option:
+#   arch: resnet50-res512-all   and   img_size: 512
+arch: densenet121-res224-all
+img_size: 224
+batch_size: 32
+head_epochs: 3
+ft_epochs: 12
+patience: 4
+lr_head: 0.001
+lr_ft: 0.00003
+label_smoothing: 0.05
+tta: true
+
+# Detector
+yolo_model: yolo11s.pt
+yolo_epochs: 50
+yolo_imgsz: 640
+yolo_batch: 16
+yolo_conf: 0.25
