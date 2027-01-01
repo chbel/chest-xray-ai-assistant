@@ -49,30 +49,82 @@ flowchart LR
 ## Results
 
 <!-- RESULTS:START -->
-**Baseline run (v1).** Test set of 928 images from 467 patients, none of them in train or validation.
+Test set: 928 images from 467 patients, none of them in train or validation. Thresholds and calibration were fitted on validation only.
+
+### Pneumonia classifier (held-out test set: 928 images, split by patient)
 
 | Metric | Value | 95% CI |
 |---|---|---|
-| AUC | 0.985 | [0.978, 0.992] |
-| Accuracy | 0.936 | [0.921, 0.950] |
-| F1 | 0.957 | [0.946, 0.967] |
-| Sensitivity | 0.934 | [0.917, 0.951] |
-| Specificity | 0.944 | [0.914, 0.971] |
-| PPV | 0.980 | [0.970, 0.990] |
-| NPV | 0.827 | [0.782, 0.871] |
+| AUC | 0.995 | [0.992, 0.998] |
+| Accuracy | 0.966 | [0.953, 0.977] |
+| F1 | 0.977 | [0.968, 0.985] |
+| Sensitivity | 0.964 | [0.950, 0.977] |
+| Specificity | 0.970 | [0.946, 0.991] |
+| PPV | 0.990 | [0.981, 0.997] |
+| NPV | 0.900 | [0.861, 0.936] |
 
-![Baseline evaluation](docs/images/baseline_evaluation.png)
-
-The baseline detector reached a validation mAP50 of 0.164. Only cardiomegaly was usable (AP50 0.688); the other seven findings stayed at or below 0.161.
-
-**What the baseline error analysis showed, and what v2 changes**
-
-| Observation in v1 | Change in v2 |
+| Calibration | ECE |
 |---|---|
-| For several missed pneumonias, Grad-CAM energy was on the black background | Neutral background, background and contour randomisation, shortcut probes |
-| ECE was still 0.081 after temperature scaling, with a one-sided bias | Platt scaling |
-| The detector saw the full radiograph and was scored on the split used for model selection | Thoracic crop, patient-level split, separate test set |
-| Most detector classes were too weak to display | Validation AP50 gate per class |
+| Before | 0.095 |
+| After Platt scaling | 0.009 |
+
+### Shortcut-learning probes
+
+| Test input | AUC | Question |
+|---|---|---|
+| Unmodified | 0.995 | Reference |
+| Lung texture removed, outline kept | 0.777 | Does the lung shape alone carry signal? |
+| Black background | 0.995 | Does the background matter? |
+| Noise background | 0.994 | Does the background matter? |
+
+Median Grad-CAM energy inside the lung + heart mask: 69% (the mask covers 48% of the input on average).
+
+![Model input and segmentation](docs/images/region_of_interest.png)
+
+![Classifier evaluation](docs/images/classifier_evaluation.png)
+
+**Reading the probes.** Changing the background does not change the score (0.995 to 0.994), so the model does not use the area outside the lungs. The lung outline alone still gives an AUC of 0.777, so some signal comes from the shape of the lungs (for example hyperinflation or positioning) and not only from their texture. The most confident false positives show the Grad-CAM on the background next to the lungs.
+
+**Version history.** v2 changed the preprocessing (neutral background, background and contour randomisation, CLAHE before masking) and used Platt scaling.
+
+| | v1 | v2 |
+|---|---|---|
+| AUC | 0.985 | 0.995 |
+| Sensitivity | 0.934 | 0.964 |
+| Specificity | 0.944 | 0.970 |
+| ECE | 0.081 | 0.009 |
+
+![Grad-CAM of the predicted class](docs/images/gradcam_examples.png)
+
+### Detector (held-out test set, split by patient)
+
+| Metric | Value |
+|---|---|
+| mAP50 | 0.145 |
+| mAP50-95 | 0.070 |
+| precision | 0.161 |
+| recall | 0.207 |
+
+| Finding | Test AP50 | Shown in the demo |
+|---|---|---|
+| Atelectasis | 0.016 | no |
+| Cardiomegaly | 0.659 | yes |
+| Effusion | 0.038 | no |
+| Infiltrate | 0.120 | no |
+| Mass | 0.113 | no |
+| Nodule | 0.075 | no |
+| Pneumonia | 0.131 | no |
+| Pneumothorax | 0.010 | no |
+
+Only cardiomegaly passes the validation AP50 gate, so it is the only finding the demo draws.
+
+![Detector AP50](docs/images/detector_ap50.png)
+
+### Example output
+
+The agent runs the classifier, the detector and Grad-CAM, then asks MedGemma for a draft report.
+
+![Agent example](docs/images/agent_example.png)
 <!-- RESULTS:END -->
 
 ## Quick start
@@ -126,8 +178,9 @@ chest-xray-ai-assistant/
 
 ## Limitations
 
+- The lung outline alone reaches an AUC of 0.777, so the classifier partly uses lung shape. Confident false positives show Grad-CAM next to the lungs.
 - The pneumonia dataset comes from a **single centre** and contains **pediatric** patients: performance on adults or other hospitals is not established.
-- The segmentation model was trained mostly on adult radiographs; the notebook reports how often it falls back to the full image.
+- The segmentation model was trained mostly on adult radiographs; it failed on 3 of 5,824 images.
 - The detector is trained on fewer than 1,000 images; most findings are not detected reliably.
 - Detector and classifier are trained on different datasets and label definitions.
 - Generated reports can contain errors and must be reviewed by a radiologist.

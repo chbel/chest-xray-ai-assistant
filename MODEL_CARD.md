@@ -28,6 +28,7 @@ before and after Platt scaling; shortcut-learning probes; detector mAP50, mAP50-
 - Single-centre, pediatric data: likely **domain shift** for adults, other scanners and other hospitals.
 - Segmentation trained mostly on adults; failures fall back to the full image (rate reported).
 - Labels in public datasets are partly noisy (text-mined for NIH).
+- The lung outline alone gives a test AUC of 0.777: part of the prediction relies on lung shape, which may reflect positioning or patient age rather than disease.
 - Grad-CAM gives coarse localisation and is not proof of correct reasoning.
 - The VLM report can hallucinate findings; outputs are drafts that require expert review.
 
