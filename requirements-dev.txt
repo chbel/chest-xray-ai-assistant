@@ -1,5 +1,6 @@
 # Lightweight dependencies for CI (unit tests run on CPU without deep-learning libraries)
 numpy
+opencv-python-headless
 scikit-learn
 pyyaml
 pytest

@@ -1,11 +1,12 @@
 # Every value here overrides the defaults in src/cxr/config.py
 seed: 42
+run_name: roi_v2
 
 # Patient-level split
 val_frac: 0.15
 test_frac: 0.15
 
-# Preprocessing (anti-shortcut): keep lungs + heart only, then CLAHE
+# Preprocessing (anti-shortcut): CLAHE, then keep lungs + heart only
 crop_margin: 0.05
 keep_heart: true
 use_clahe: true
@@ -16,8 +17,8 @@ arch: densenet121-res224-all
 img_size: 224
 batch_size: 32
 head_epochs: 3
-ft_epochs: 12
-patience: 4
+ft_epochs: 20
+patience: 5
 lr_head: 0.001
 lr_ft: 0.00003
 label_smoothing: 0.05
@@ -25,7 +26,10 @@ tta: true
 
 # Detector
 yolo_model: yolo11s.pt
-yolo_epochs: 50
+yolo_epochs: 100
+yolo_patience: 25
 yolo_imgsz: 640
 yolo_batch: 16
 yolo_conf: 0.25
+det_crop_margin: 0.08   # thoracic crop around lungs + heart
+det_min_ap50: 0.30      # classes below this validation AP50 are hidden from the user

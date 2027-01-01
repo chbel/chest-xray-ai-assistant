@@ -7,6 +7,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torchvision.transforms.functional as TF
 
+from .utils import quiet
+
 TTA_ANGLES = (0, 5, -5)
 
 
@@ -15,10 +17,12 @@ def build_classifier(arch: str, num_classes: int = 2, device: str = "cuda") -> n
     import torchxrayvision as xrv
 
     if arch.startswith("densenet"):
-        model = xrv.models.DenseNet(weights=arch)
+        with quiet():
+            model = xrv.models.DenseNet(weights=arch)
         model.classifier = nn.Linear(model.classifier.in_features, num_classes)
     elif arch.startswith("resnet"):
-        model = xrv.models.ResNet(weights=arch)
+        with quiet():
+            model = xrv.models.ResNet(weights=arch)
         model.model.fc = nn.Linear(model.model.fc.in_features, num_classes)
     else:
         raise ValueError(f"Unsupported arch: {arch}")
@@ -45,10 +49,10 @@ def cam_target_layer(model: nn.Module) -> nn.Module:
 
 
 def tta_views(x: torch.Tensor, tta: bool) -> list[torch.Tensor]:
-    """Test-Time Augmentation: original + small rotations (background value = -1024)."""
+    """Test-Time Augmentation: original + small rotations (neutral background = 0)."""
     if not tta:
         return [x]
-    return [x if a == 0 else TF.rotate(x, a, fill=-1024.0) for a in TTA_ANGLES]
+    return [x if a == 0 else TF.rotate(x, a, interpolation=TF.InterpolationMode.BILINEAR, fill=0.0) for a in TTA_ANGLES]
 
 
 @torch.no_grad()
@@ -64,25 +68,33 @@ def predict_logits(model, loader, device: str = "cuda", tta: bool = False):
     return torch.cat(outs), torch.cat(ys).numpy()
 
 
-def probs_from_logits(logits: torch.Tensor, temperature: float = 1.0):
-    return F.softmax(logits / temperature, dim=1)[:, 1].numpy()
+def probs_from_logits(logits: torch.Tensor, calibration: tuple[float, float] = (1.0, 0.0)):
+    """P(pneumonia) from 2-class logits with Platt calibration (scale, bias) on the log-odds."""
+    scale, bias = calibration
+    logits = logits.double()
+    return torch.sigmoid(scale * (logits[:, 1] - logits[:, 0]) + bias).numpy()
 
 
-def fit_temperature(logits: torch.Tensor, labels, max_iter: int = 100) -> float:
-    """Temperature scaling: one scalar T so that predicted probabilities match real frequencies."""
-    logits = logits.float()
-    y = torch.as_tensor(labels, dtype=torch.long)
-    log_t = torch.zeros(1, requires_grad=True)
-    opt = torch.optim.LBFGS([log_t], lr=0.1, max_iter=max_iter)
+def fit_platt(logits: torch.Tensor, labels, max_iter: int = 200) -> tuple[float, float]:
+    """Platt scaling on validation logits: p = sigmoid(scale * log-odds + bias).
+
+    Class-weighted training shifts the predicted prior. Temperature scaling only has a scale and
+    cannot undo that shift; the bias term can.
+    """
+    z = (logits[:, 1] - logits[:, 0]).double()
+    y = torch.as_tensor(labels, dtype=torch.double)
+    log_scale = torch.zeros(1, dtype=torch.double, requires_grad=True)
+    bias = torch.zeros(1, dtype=torch.double, requires_grad=True)
+    opt = torch.optim.LBFGS([log_scale, bias], lr=0.5, max_iter=max_iter, line_search_fn="strong_wolfe")
 
     def closure():
         opt.zero_grad()
-        loss = F.cross_entropy(logits / log_t.exp(), y)
+        loss = F.binary_cross_entropy_with_logits(log_scale.exp() * z + bias, y)
         loss.backward()
         return loss
 
     opt.step(closure)
-    return float(log_t.exp().item())
+    return float(log_scale.exp()), float(bias)
 
 
 def train_classifier(model, train_dl, val_dl, cfg, ckpt_path, weights, device="cuda", log=print):
@@ -124,15 +136,15 @@ def train_classifier(model, train_dl, val_dl, cfg, ckpt_path, weights, device="c
             auc = float(roc_auc_score(yv, probs_from_logits(logits)))
             rec = {"phase": name, "epoch": ep, "train_loss": total / (len(train_dl) * train_dl.batch_size), "val_auc": auc}
             history.append(rec)
-            log(f"[{name}] epoch {ep}/{epochs} loss={rec['train_loss']:.4f} val_AUC={auc:.4f}")
+            star = " *" if auc > best_auc else ""
+            log(f"{name:8s} {ep:2d}/{epochs}  loss {rec['train_loss']:.4f}  val AUC {auc:.4f}{star}")
             if auc > best_auc:
                 best_auc, bad = auc, 0
                 torch.save(model.state_dict(), ckpt_path)
-                log("   new best -> checkpoint saved")
             else:
                 bad += 1
                 if patience and bad >= patience:
-                    log("   early stopping")
+                    log("early stopping")
                     break
 
     for p in backbone_parameters(model):

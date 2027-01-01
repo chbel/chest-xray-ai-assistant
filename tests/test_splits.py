@@ -10,6 +10,7 @@ from cxr.splits import check_no_patient_leak, group_split, patient_id
         ("x/person12_virus_7_jpeg.rf.a1b2c3.jpg", "person12"),
         ("NORMAL/IM-0115-0001.jpeg", "im-0115"),
         ("NORMAL/NORMAL2-IM-0007-0001_jpeg.rf.ff.jpg", "normal2-im-0007"),
+        ("images/00013118_008_png.rf.ab12.jpg", "00013118"),
         ("other/random_name.png", "random_name"),
     ],
 )

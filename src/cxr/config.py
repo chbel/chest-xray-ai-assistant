@@ -12,6 +12,9 @@ class Config:
     # Reproducibility
     seed: int = 42
 
+    # Outputs of a run go to <save_dir>/<run_name>; change the name to start a new experiment
+    run_name: str = "roi_v2"
+
     # Paths (Google Colab defaults)
     save_dir: str = "/content/drive/MyDrive/cxr_project"
     data_dir: str = "/content/data"
@@ -39,8 +42,8 @@ class Config:
     batch_size: int = 32
     num_workers: int = 2
     head_epochs: int = 3
-    ft_epochs: int = 12
-    patience: int = 4
+    ft_epochs: int = 20
+    patience: int = 5
     lr_head: float = 1e-3
     lr_ft: float = 3e-5
     weight_decay: float = 1e-4
@@ -49,10 +52,13 @@ class Config:
 
     # Detector
     yolo_model: str = "yolo11s.pt"
-    yolo_epochs: int = 50
+    yolo_epochs: int = 100
+    yolo_patience: int = 25
     yolo_imgsz: int = 640
     yolo_batch: int = 16
     yolo_conf: float = 0.25
+    det_crop_margin: float = 0.08
+    det_min_ap50: float = 0.30  # classes below this validation AP50 are not shown to the user
 
     # Report model
     medgemma_ids: list[str] = field(
@@ -69,6 +75,10 @@ class Config:
         if unknown:
             print(f"[config] ignoring unknown keys: {unknown}")
         return cls(**known)
+
+    @property
+    def run_dir(self) -> str:
+        return f"{self.save_dir}/{self.run_name}"
 
     def to_dict(self) -> dict:
         return asdict(self)

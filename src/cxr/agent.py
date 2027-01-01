@@ -22,15 +22,20 @@ class AgentState(TypedDict, total=False):
     report: str
 
 
-def agreement_flags(p_pneumonia: float, boxes: list, threshold: float) -> list[str]:
+def agreement_flags(p_pneumonia: float, boxes: list, threshold: float, detector_classes=()) -> list[str]:
+    """Warnings about uncertainty and tool disagreement.
+
+    Disagreement on pneumonia is only meaningful if the detector is reliable on that class.
+    """
     flags = []
     if 0.35 <= p_pneumonia <= 0.65:
-        flags.append("Classifier is UNCERTAIN (calibrated probability near 0.5).")
-    has_pneu_box = any("pneu" in b["finding"].lower() for b in boxes)
-    if p_pneumonia >= threshold and not boxes:
-        flags.append("Classifier suggests pneumonia but the detector found no box.")
-    if p_pneumonia < threshold and has_pneu_box:
-        flags.append("Detector found a pneumonia box but the classifier says normal.")
+        flags.append("Classifier is uncertain (calibrated probability near 0.5).")
+    if "Pneumonia" in detector_classes:
+        has_box = any(b["finding"] == "Pneumonia" for b in boxes)
+        if p_pneumonia >= threshold and not has_box:
+            flags.append("Classifier suggests pneumonia but the detector found no pneumonia box.")
+        if p_pneumonia < threshold and has_box:
+            flags.append("Detector found a pneumonia box but the classifier says normal.")
     return flags
 
 
@@ -54,17 +59,20 @@ def build_agent(pipeline, reporter, max_new_tokens: int = 700):
         return {"boxes": boxes, "det_image": det_img}
 
     def gradcam(s):
-        return {"cam_image": pipeline.gradcam(s["crop"])}
+        return {"cam_image": pipeline.gradcam(s["crop"], s["probs"]["Pneumonia"])}
 
     def check(s):
-        return {"flags": agreement_flags(s["probs"]["Pneumonia"], s["boxes"], pipeline.threshold)}
+        return {"flags": agreement_flags(
+            s["probs"]["Pneumonia"], s["boxes"], pipeline.threshold, pipeline.detector_classes)}
 
     def report(s):
         summary = (
             f"Classifier: calibrated P(pneumonia)={s['probs']['Pneumonia']:.2f} "
             f"(decision threshold {pipeline.threshold:.2f}).\n"
+            f"Detector scope: {', '.join(pipeline.detector_classes) or 'none'} "
+            "(other findings are not covered by the detector).\n"
             f"Detector boxes: {json.dumps(s['boxes']) if s['boxes'] else 'none'}.\n"
-            f"Agent checks: {'; '.join(s['flags']) if s['flags'] else 'tools agree'}."
+            f"Agent checks: {'; '.join(s['flags']) if s['flags'] else 'no warning'}."
         )
         return {"report": reporter.report(s["image"], summary, max_new_tokens)}
 

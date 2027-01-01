@@ -7,7 +7,8 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 
-from .cropping import apply_clahe, mask_to_crop
+from .cropping import clean_mask, roi_crop
+from .utils import quiet
 
 
 class LungSegmenter:
@@ -19,7 +20,8 @@ class LungSegmenter:
         self._xrv = xrv
         self.device = device
         self.threshold = threshold
-        self.model = xrv.baseline_models.chestx_det.PSPNet().to(device).eval()
+        with quiet():
+            self.model = xrv.baseline_models.chestx_det.PSPNet().to(device).eval()
         targets = ["Left Lung", "Right Lung"] + (["Heart"] if keep_heart else [])
         self.idx = [self.model.targets.index(t) for t in targets]
 
@@ -30,18 +32,20 @@ class LungSegmenter:
         x = F.interpolate(x, size=(512, 512), mode="bilinear", align_corners=False).to(self.device)
         prob = torch.sigmoid(self.model(x))[0, self.idx]
         m = (prob > self.threshold).any(0).float()[None, None]
-        return F.interpolate(m, size=(h, w), mode="nearest")[0, 0].cpu().numpy().astype(bool)
+        m = F.interpolate(m, size=(h, w), mode="nearest")[0, 0].cpu().numpy().astype(bool)
+        return clean_mask(m)
 
 
 def prepare_input(
     pil_img: Image.Image, segmenter: LungSegmenter, margin: float = 0.05, use_clahe: bool = True
 ) -> tuple[Image.Image, bool]:
-    """The ONE preprocessing function used for training AND inference.
+    """The single preprocessing function used for training and inference.
 
-    Returns (lung-only grayscale crop, segmentation_ok).
+    Returns (region-of-interest image, segmentation_ok). The image is in "LA" mode: channel L is
+    the lung + heart crop, channel A is its mask. Keeping the mask lets the training pipeline
+    randomise the background and lets the evaluation measure where the model looks.
     """
     gray = np.asarray(pil_img.convert("L"), dtype=np.uint8)
-    crop, box = mask_to_crop(gray, segmenter.mask(gray), margin=margin)
-    if use_clahe:
-        crop = apply_clahe(crop)
-    return Image.fromarray(crop), box is not None
+    crop, mask, ok = roi_crop(gray, segmenter.mask(gray), margin=margin, use_clahe=use_clahe)
+    la = np.dstack([crop, mask.astype(np.uint8) * 255])
+    return Image.fromarray(la, mode="LA"), ok

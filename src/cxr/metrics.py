@@ -5,6 +5,9 @@ from __future__ import annotations
 import numpy as np
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, roc_auc_score, roc_curve
 
+LABELS = {"auc": "AUC", "accuracy": "Accuracy", "f1": "F1", "sensitivity": "Sensitivity",
+          "specificity": "Specificity", "ppv": "PPV", "npv": "NPV"}
+
 
 def youden_threshold(y_true, y_prob) -> float:
     """Threshold maximising sensitivity + specificity - 1 (chosen on VALIDATION data only)."""
@@ -72,9 +75,15 @@ def reliability_curve(y_true, y_prob, n_bins: int = 10):
     return np.array(conf), np.array(freq)
 
 
+def energy_inside(heat: np.ndarray, mask: np.ndarray) -> float:
+    """Share of the Grad-CAM energy that falls inside the mask (1.0 = all of it)."""
+    total = float(heat.sum())
+    return float(heat[mask.astype(bool)].sum() / total) if total > 0 else float("nan")
+
+
 def format_with_ci(point: dict, ci: dict) -> str:
     lines = ["| Metric | Value | 95% CI |", "|---|---|---|"]
     for k, v in point.items():
         lo, hi = ci.get(k, (float("nan"), float("nan")))
-        lines.append(f"| {k} | {v:.3f} | [{lo:.3f}, {hi:.3f}] |")
+        lines.append(f"| {LABELS.get(k, k)} | {v:.3f} | [{lo:.3f}, {hi:.3f}] |")
     return "\n".join(lines)

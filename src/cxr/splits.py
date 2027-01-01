@@ -10,15 +10,17 @@ from __future__ import annotations
 import os
 import random
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 # Kermany chest X-ray naming: "person123_bacteria_456.jpeg", "IM-0115-0001.jpeg",
 # "NORMAL2-IM-0007-0001.jpeg". Roboflow keeps this prefix ("..._jpeg.rf.<hash>.jpg").
 _PATTERNS = [
     re.compile(r"(person\d+)", re.IGNORECASE),
     re.compile(r"((?:NORMAL2-)?IM-\d+)", re.IGNORECASE),
+    re.compile(r"^(\d{8})_\d{3}"),  # NIH ChestX-ray14: "00013118_008.png"
 ]
 
+IMG_EXT = (".jpg", ".jpeg", ".png")
 Item = tuple[str, int]
 
 
@@ -48,7 +50,8 @@ def group_split(
 
     by_label: dict[int, list[str]] = defaultdict(list)
     for gid, group_items in groups.items():
-        majority = round(sum(y for _, y in group_items) / len(group_items))
+        counts = Counter(y for _, y in group_items)
+        majority = min(counts, key=lambda y: (-counts[y], y))
         by_label[majority].append(gid)
 
     rng = random.Random(seed)

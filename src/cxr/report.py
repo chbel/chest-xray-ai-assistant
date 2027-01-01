@@ -18,19 +18,23 @@ class MedGemmaReporter:
     def __init__(self, model_ids, hf_token: str | None = None):
         import torch
         from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
+        from transformers.utils import logging as transformers_logging
 
         if hf_token:
             from huggingface_hub import login
 
             login(token=hf_token)
-        bnb = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16)
+        transformers_logging.disable_progress_bar()
+        # Gemma 3 activations overflow in float16 and the model then returns empty text: use bfloat16.
+        self.dtype = torch.bfloat16
+        bnb = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16)
         self.model = self.processor = None
         self.model_id = None
         for mid in model_ids:
             try:
                 self.processor = AutoProcessor.from_pretrained(mid)
                 self.model = AutoModelForImageTextToText.from_pretrained(
-                    mid, quantization_config=bnb, device_map="auto", torch_dtype=torch.float16
+                    mid, quantization_config=bnb, device_map="auto", dtype=self.dtype
                 )
                 self.model_id = mid
                 print(f"Loaded {mid}")
@@ -45,11 +49,14 @@ class MedGemmaReporter:
 
         inputs = self.processor.apply_chat_template(
             messages, add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt"
-        ).to(self.model.device, dtype=torch.float16)
+        ).to(self.model.device, dtype=self.dtype)
         n = inputs["input_ids"].shape[-1]
         with torch.inference_mode():
             out = self.model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False)
-        return self.processor.decode(out[0][n:], skip_special_tokens=True).strip()
+        text = self.processor.decode(out[0][n:], skip_special_tokens=True).strip()
+        if not text:
+            raise RuntimeError(f"{self.model_id} returned an empty answer")
+        return text
 
     def _messages(self, image, text):
         return [

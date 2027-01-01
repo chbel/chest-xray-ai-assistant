@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-DISCLAIMER = "⚠️ **Research and education only — NOT for clinical use.** Always consult a qualified radiologist."
+DISCLAIMER = "**Research and education only — NOT for clinical use.** Always consult a qualified radiologist."
 
 
 def build_demo(agent, reporter):
@@ -26,15 +26,15 @@ def build_demo(agent, reporter):
         return history + [{"role": "user", "content": question}, {"role": "assistant", "content": reply}], ""
 
     with gr.Blocks(title="Chest X-ray AI Assistant") as demo:
-        gr.Markdown("# 🫁 Chest X-ray AI Assistant\n" + DISCLAIMER)
+        gr.Markdown("# Chest X-ray AI Assistant\n" + DISCLAIMER)
         state = gr.State()
         with gr.Row():
             inp = gr.Image(type="pil", label="Chest X-ray", image_mode="RGB")
             probs = gr.Label(label="Classifier (calibrated)", num_top_classes=2)
         btn = gr.Button("Analyze", variant="primary")
         with gr.Row():
-            cam = gr.Image(label="Grad-CAM on the lung crop")
-            det = gr.Image(label="YOLO detections")
+            cam = gr.Image(label="Grad-CAM (predicted class)")
+            det = gr.Image(label="Detections")
         report = gr.Markdown()
         gr.Markdown("### Ask about this image")
         try:

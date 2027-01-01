@@ -1,43 +1,57 @@
 import numpy as np
+import pytest
 
-from cxr.cropping import mask_to_crop
-
-
-def test_crop_keeps_only_mask_region():
-    gray = np.full((100, 100), 200, dtype=np.uint8)
-    mask = np.zeros_like(gray, dtype=bool)
-    mask[20:60, 30:80] = True
-    crop, box = mask_to_crop(gray, mask, margin=0.0)
-    assert box == (20, 60, 30, 80)
-    assert crop.shape == (40, 50)
-    assert (crop == 200).all()
+from cxr.cropping import BACKGROUND, clean_mask, mask_box, pad_square, roi_crop
 
 
-def test_pixels_outside_mask_are_black():
-    gray = np.full((100, 100), 255, dtype=np.uint8)
-    mask = np.zeros_like(gray, dtype=bool)
-    mask[10:30, 10:30] = True
-    mask[70:90, 70:90] = True  # two lungs -> bounding box contains a non-lung gap
-    crop, box = mask_to_crop(gray, mask, margin=0.0)
-    assert box == (10, 90, 10, 90)
-    assert crop[30:50, 30:50].max() == 0  # gap between "lungs" blacked out
-    assert crop[0, 0] == 255
+def _two_lungs():
+    mask = np.zeros((200, 200), dtype=bool)
+    mask[40:160, 30:80] = True
+    mask[40:160, 120:170] = True
+    return mask
 
 
-def test_margin_is_clipped_to_image():
-    gray = np.ones((50, 50), dtype=np.uint8)
-    mask = np.zeros_like(gray, dtype=bool)
+def test_nothing_outside_the_mask_reaches_the_model():
+    rng = np.random.default_rng(0)
+    mask = _two_lungs()
+    a = rng.integers(0, 255, mask.shape, dtype=np.uint8)
+    b = np.where(mask, a, 255 - a).astype(np.uint8)  # same lungs, different surroundings
+    ca, ma, ok = roi_crop(a, mask, use_clahe=False)
+    cb, _, _ = roi_crop(b, mask, use_clahe=False)
+    assert ok and np.array_equal(ca, cb)
+    assert (ca[~ma] == BACKGROUND).all()
+
+
+def test_crop_is_square_and_keeps_every_lung_pixel():
+    mask = _two_lungs()
+    crop, m, _ = roi_crop(np.full(mask.shape, 200, np.uint8), mask)
+    assert crop.shape[0] == crop.shape[1] and crop.shape == m.shape
+    assert m.sum() == mask.sum()
+
+
+def test_margin_is_clipped_to_the_image():
+    mask = np.zeros((50, 50), dtype=bool)
     mask[0:40, 0:40] = True
-    _, box = mask_to_crop(gray, mask, margin=0.2)
-    y0, y1, x0, x1 = box
-    assert y0 == 0 and x0 == 0 and y1 <= 50 and x1 <= 50
+    assert mask_box(mask, 0.5) == (0, 50, 0, 50)
 
 
-def test_failed_segmentation_returns_full_image():
+@pytest.mark.parametrize("mask", [None, np.zeros((10, 10), dtype=bool)])
+def test_failed_segmentation_keeps_the_full_image(mask):
     gray = np.arange(100, dtype=np.uint8).reshape(10, 10)
-    tiny = np.zeros_like(gray, dtype=bool)
-    tiny[0, 0] = True
-    crop, box = mask_to_crop(gray, tiny)
-    assert box is None and np.array_equal(crop, gray)
-    crop, box = mask_to_crop(gray, None)
-    assert box is None
+    crop, m, ok = roi_crop(gray, mask, use_clahe=False)
+    assert not ok and m.all() and np.array_equal(crop, gray)
+
+
+def test_clean_mask_fills_holes_and_drops_fragments():
+    mask = _two_lungs()
+    mask[90:110, 45:65] = False  # hole left by a dense opacity
+    mask[2:6, 2:6] = True  # stray fragment
+    out = clean_mask(mask)
+    assert out[90:110, 45:65].all()
+    assert not out[2:6, 2:6].any()
+    assert not out[100, 100]  # the two lungs are not merged
+
+
+def test_pad_square_centres_the_content():
+    out = pad_square(np.ones((2, 4), np.uint8), 7)
+    assert out.shape == (4, 4) and (out[1:3] == 1).all() and (out[[0, 3]] == 7).all()

@@ -1,6 +1,13 @@
 import numpy as np
 
-from cxr.metrics import binary_metrics, bootstrap_ci, expected_calibration_error, reliability_curve, youden_threshold
+from cxr.metrics import (
+    binary_metrics,
+    bootstrap_ci,
+    energy_inside,
+    expected_calibration_error,
+    reliability_curve,
+    youden_threshold,
+)
 
 
 def test_perfect_separation():
@@ -33,3 +40,8 @@ def test_ece_zero_when_calibrated_and_high_when_not():
 def test_reliability_curve_shapes():
     conf, freq = reliability_curve([0, 1, 1, 0], [0.1, 0.9, 0.8, 0.3], n_bins=5)
     assert conf.shape == freq.shape and len(conf) > 0
+
+
+def test_energy_inside_mask():
+    heat = np.array([[1.0, 3.0], [0.0, 0.0]])
+    assert energy_inside(heat, np.array([[0, 1], [0, 0]])) == 0.75
